@@ -12,7 +12,104 @@ Proyecto de Aplicaciones de Sistemas Operativos. Un controlador instala Moodle 5
 
 Usa una VM dedicada con los repositorios de Leap activos y acceso a download.moodle.org. Guarda una instantánea antes de instalar. En el laboratorio de VMware se llama `ASO-base-antes-de-Moodle`.
 
-## 1. Preparar el controlador
+## 0. Preparar las dos VM desde cero
+
+En VMware conecta ambas VM a la misma red NAT con acceso a Internet. Usa una cuenta con permisos de `sudo` en cada máquina. Los ejemplos usan `bruno` en el servidor. Si has clonado una VM, comprueba que cada una tenga su propia MAC, IP, `machine-id` y claves de host SSH.
+
+Antes de empezar puedes guardar una instantánea de cada instalación limpia. El playbook se encargará de PostgreSQL, Apache, PHP y Moodle.
+
+### VM Main · Controlador Ansible
+
+Ejecuta en la terminal de la primera VM.
+
+```bash
+sudo hostnamectl set-hostname ansible-controller
+sudo zypper refresh
+sudo zypper install -y ansible-core git openssh-clients python3
+hostnamectl --static
+hostname -I
+ansible --version
+git --version
+python3 --version
+```
+
+### VM Server · Destino de Moodle
+
+Ejecuta en la consola de la segunda VM. El playbook comprueba que el nombre sea exactamente `moodle-server`.
+
+```bash
+sudo hostnamectl set-hostname moodle-server
+sudo zypper refresh
+sudo zypper install -y python3 openssh-server
+sudo systemctl enable --now sshd
+```
+
+Si Firewalld está activo, permite el servicio SSH en la zona de la interfaz de red del laboratorio.
+
+```bash
+if systemctl is-active --quiet firewalld; then
+    interfaz=$(ip -4 route show default | awk 'NR == 1 {print $5}')
+    zona=$(sudo firewall-cmd --get-zone-of-interface="$interfaz") || zona=$(sudo firewall-cmd --get-default-zone)
+    sudo firewall-cmd --zone="$zona" --permanent --add-service=ssh
+    sudo firewall-cmd --zone="$zona" --add-service=ssh
+fi
+```
+
+Comprueba que SSH esté activo y anota la IPv4 de la interfaz NAT y la huella SHA-256 del servidor.
+
+```bash
+hostnamectl --static
+hostname -I
+command -v python3
+python3 --version
+sudo systemctl status sshd --no-pager
+sudo ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub
+```
+
+### VM Main · Autorizar la conexión SSH
+
+Vuelve al controlador y usa tu usuario habitual. Sustituye `192.0.2.10` por la IPv4 del **servidor**. Ejecuta los siguientes bloques en la misma terminal. Si ya preparaste la clave del laboratorio, se reutilizará.
+
+```bash
+servidor=192.0.2.10
+usuario=bruno
+clave="$HOME/.ssh/id_ed25519_moodle_aso"
+hosts="$HOME/.ssh/known_hosts_moodle_aso"
+
+mkdir -p "$HOME/.ssh"
+chmod 700 "$HOME/.ssh"
+if [ ! -f "$clave" ]; then
+    ssh-keygen -t ed25519 -f "$clave" -C moodle-aso
+fi
+```
+
+Copia la clave pública. En la primera conexión compara la huella con la que anotaste en la VM Server. Si coincide, acepta y escribe la contraseña del usuario del servidor cuando se solicite.
+
+```bash
+ssh-copy-id -i "$clave.pub" \
+  -o HostKeyAlgorithms=ssh-ed25519 \
+  -o UserKnownHostsFile="$hosts" \
+  "$usuario@$servidor"
+```
+
+Si protegiste la clave privada con una frase de paso, cárgala en el agente SSH antes de ejecutar Ansible.
+
+```bash
+eval "$(ssh-agent -s)"
+ssh-add "$clave"
+```
+
+Comprueba la conexión por clave con las mismas opciones que usará el inventario.
+
+```bash
+ssh -i "$clave" -o IdentitiesOnly=yes -o BatchMode=yes \
+  -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$hosts" \
+  "$usuario@$servidor" 'hostnamectl --static && python3 --version'
+```
+
+La respuesta debe mostrar `moodle-server` y la versión de Python. El comando termina en la terminal del controlador. Este es un buen momento para guardar las instantáneas `01-Controlador-Preparado` y `01-Servidor-Limpio` en VMware.
+
+## 1. Clonar el proyecto y configurar el inventario
 
 Ejecuta los comandos en el controlador. Para clonar por HTTPS necesitas una cuenta con acceso al repositorio privado.
 
