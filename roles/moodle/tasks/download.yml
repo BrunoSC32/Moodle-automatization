@@ -1,0 +1,67 @@
+---
+- name: Consultar los archivos que identifican el sitio
+  ansible.builtin.stat:
+    path: "{{ moodle_root }}/{{ item }}"
+  loop: [config.php, public/version.php, .aso-release, .aso-installed]
+  register: archivos
+
+- name: Consultar las tablas del esquema de Moodle
+  become_user: postgres
+  community.postgresql.postgresql_query:
+    db: "{{ moodle_db }}"
+    query: >-
+      SELECT count(*) AS total, count(*) FILTER (WHERE tablename IN
+      ('mdl_config', 'mdl_user', 'mdl_course')) AS esenciales
+      FROM pg_tables WHERE schemaname = 'public'
+  register: esquema
+  changed_when: false
+
+- name: Identificar instalaciones nuevas
+  ansible.builtin.set_fact:
+    moodle_nuevo: "{{ esquema.query_result[0].total | int == 0 }}"
+
+- name: Detenerse ante datos parciales o una instalación ajena
+  ansible.builtin.assert:
+    that:
+      - archivos.results[2].stat.exists or not archivos.results[0].stat.exists
+      - not moodle_nuevo or not archivos.results[3].stat.exists
+      - moodle_nuevo or (archivos.results[0].stat.exists and archivos.results[1].stat.exists and esquema.query_result[0].esenciales | int == 3)
+    fail_msg: Revisa la base y el directorio de Moodle antes de continuar. En el laboratorio puedes restaurar la instantánea inicial.
+
+- name: Leer la versión que desplegó Ansible
+  ansible.builtin.slurp:
+    src: "{{ moodle_root }}/.aso-release"
+  register: release_anterior
+  when: archivos.results[2].stat.exists
+
+- name: Evitar actualizar una versión existente durante el despliegue
+  ansible.builtin.assert:
+    that: (release_anterior.content | b64decode | trim) == moodle_version
+    fail_msg: La versión instalada difiere de la solicitada. Este playbook solo prepara instalaciones iniciales.
+  when: archivos.results[2].stat.exists
+
+- name: Preparar el código antes de configurar la aplicación
+  when: not archivos.results[2].stat.exists or not archivos.results[1].stat.exists
+  block:
+    - name: Descargar el paquete oficial y comprobar SHA-256
+      ansible.builtin.get_url:
+        url: "{{ moodle_download }}"
+        dest: "/var/cache/{{ moodle_archive }}"
+        checksum: "sha256:{{ moodle_sha256 }}"
+        mode: '0644'
+        timeout: 120
+
+    - name: Extraer el código sin otorgar su propiedad al servidor web
+      ansible.builtin.unarchive:
+        src: "/var/cache/{{ moodle_archive }}"
+        remote_src: true
+        dest: "{{ moodle_root }}"
+        owner: root
+        group: root
+        extra_opts: ['--strip-components=1']
+
+    - name: Registrar la versión extraída
+      ansible.builtin.copy:
+        dest: "{{ moodle_root }}/.aso-release"
+        content: "{{ moodle_version }}\n"
+        mode: '0644'
