@@ -1,0 +1,13 @@
+all:
+  children:
+    moodle:
+      hosts:
+        moodle-server:
+          ansible_host: 192.0.2.10  # Sustituir por la IP del servidor
+          ansible_user: bruno
+          ansible_python_interpreter: /usr/bin/python3.13
+          ansible_ssh_private_key_file: ~/.ssh/id_ed25519_moodle_aso
+          ansible_ssh_common_args: >-
+            -o UserKnownHostsFile=~/.ssh/known_hosts_moodle_aso
+            -o StrictHostKeyChecking=yes
+            -o IdentitiesOnly=yes
