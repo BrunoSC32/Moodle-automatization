@@ -49,3 +49,52 @@
     - postgresql
     - web
     - moodle
+
+  post_tasks:
+    - name: Verificar el formulario de inicio de sesión por HTTPS
+      ansible.builtin.uri:
+        url: "{{ moodle_url }}/login/index.php"
+        ca_path: /etc/apache2/ssl.crt/moodle.crt
+        use_proxy: false
+        return_content: true
+        status_code: 200
+      register: pagina
+      until:
+        - pagina.status | default(0) == 200
+        - "'name=\"username\"' in pagina.content | default('')"
+        - "'name=\"password\"' in pagina.content | default('')"
+      retries: 4
+      delay: 3
+      no_log: true
+
+    - name: Consultar los servicios del servidor
+      ansible.builtin.service_facts:
+
+    - name: Permitir HTTPS en la zona de la interfaz del laboratorio
+      when: ansible_facts.services.get('firewalld.service', {}).get('state') == 'running'
+      block:
+        - name: Consultar la zona de la interfaz
+          ansible.builtin.command: "firewall-cmd --get-zone-of-interface={{ ansible_facts.default_ipv4.interface }}"
+          register: zona
+          changed_when: false
+          failed_when: zona.rc not in [0, 2]
+
+        - name: Habilitar HTTPS de forma inmediata y persistente
+          ansible.posix.firewalld:
+            zone: "{{ zona.stdout | trim if zona.rc == 0 else omit }}"
+            service: https
+            permanent: true
+            immediate: true
+            state: enabled
+
+    - name: Obtener la huella del certificado del laboratorio
+      ansible.builtin.command: openssl x509 -in /etc/apache2/ssl.crt/moodle.crt -noout -fingerprint -sha256
+      register: huella
+      changed_when: false
+
+    - name: Mostrar el acceso al sitio
+      ansible.builtin.debug:
+        msg:
+          - "Moodle disponible en {{ moodle_url }}"
+          - "Administrador inicial: admin"
+          - "{{ huella.stdout }}"

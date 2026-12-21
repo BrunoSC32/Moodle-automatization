@@ -4,3 +4,6 @@
 
 - name: Inicializar el sitio y comprobar su estado
   ansible.builtin.import_tasks: install.yml
+
+- name: Programar el mantenimiento de Moodle
+  ansible.builtin.import_tasks: cron.yml

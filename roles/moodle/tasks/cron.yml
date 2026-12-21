@@ -1,0 +1,19 @@
+---
+- name: Instalar el programador de tareas
+  community.general.zypper:
+    name: cronie
+    state: present
+
+- name: Habilitar el servicio cron
+  ansible.builtin.systemd_service:
+    name: cron
+    enabled: true
+    state: started
+
+- name: Ejecutar las tareas de Moodle cada minuto como wwwrun
+  ansible.builtin.cron:
+    name: Moodle ASO
+    cron_file: moodle-aso
+    user: wwwrun
+    minute: '*'
+    job: "/usr/bin/php {{ moodle_root }}/admin/cli/cron.php > /dev/null"
