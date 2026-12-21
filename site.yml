@@ -1,0 +1,46 @@
+---
+- name: Instalar Moodle en el servidor de ASO
+  hosts: moodle
+  become: true
+  vars_files:
+    - inventory/secrets.yml
+  vars:
+    moodle_url: "https://{{ ansible_host }}"
+    moodle_root: /srv/www/moodle
+    moodle_data: /var/lib/moodledata
+    moodle_db: moodle
+    moodle_user: moodle_app
+
+  pre_tasks:
+    - name: Confirmar el destino antes de modificar el sistema
+      ansible.builtin.assert:
+        that:
+          - groups['moodle'] | length == 1
+          - ansible_facts['os_family'] == 'Suse'
+          - ansible_facts['distribution_version'] == '16.0'
+          - ansible_facts['architecture'] == 'x86_64'
+          - ansible_facts['hostname'] == 'moodle-server'
+          - ansible_host in ansible_facts['all_ipv4_addresses']
+          - ansible_facts['user_uid'] == 0
+          - moodle_admin_email is match('^[^@ ]+@[^@ ]+[.][^@ ]+$')
+        fail_msg: Revisa la IP, el hostname moodle-server, openSUSE Leap 16.0, sudo y el correo.
+
+    - name: Comprobar que las claves de Vault son distintas y cumplen los requisitos
+      ansible.builtin.assert:
+        that:
+          - moodle_db_password is string
+          - moodle_admin_password is string
+          - moodle_db_password | length >= 12
+          - moodle_admin_password | length >= 12
+          - moodle_admin_password is search('[A-Z]')
+          - moodle_admin_password is search('[a-z]')
+          - moodle_admin_password is search('[0-9]')
+          - moodle_admin_password is search('[^a-zA-Z0-9 ]')
+          - moodle_admin_password != moodle_db_password
+      no_log: true
+
+    - name: Instalar utilidades para ejecutar tareas como postgres y wwwrun
+      community.general.zypper:
+        name: [acl, tar, gzip, openssl, python313-selinux]
+        state: present
+        update_cache: true

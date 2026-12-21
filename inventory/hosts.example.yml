@@ -4,6 +4,7 @@ all:
       hosts:
         moodle-server:
           ansible_host: 192.0.2.10  # Sustituir por la IP del servidor
+          moodle_admin_email: admin@example.org
           ansible_user: bruno
           ansible_python_interpreter: /usr/bin/python3.13
           ansible_ssh_private_key_file: ~/.ssh/id_ed25519_moodle_aso
