@@ -47,3 +47,4 @@
 
   roles:
     - postgresql
+    - web

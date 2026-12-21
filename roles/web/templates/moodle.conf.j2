@@ -1,0 +1,23 @@
+<VirtualHost *:443>
+    ServerName {{ ansible_host }}
+    DocumentRoot "{{ moodle_root }}/public"
+    SSLEngine on
+    SSLCertificateFile /etc/apache2/ssl.crt/moodle.crt
+    SSLCertificateKeyFile /etc/apache2/ssl.key/moodle.key
+
+    <Directory "{{ moodle_root }}/public">
+        Options -Indexes +FollowSymLinks
+        AllowOverride None
+        <If "-f '{{ moodle_root }}/.aso-installed'">
+            Require all granted
+        </If>
+        <Else>
+            Require all denied
+        </Else>
+        DirectoryIndex index.php
+        FallbackResource /r.php
+        <FilesMatch "\.php$">
+            SetHandler "proxy:unix:/run/php-fpm/moodle.sock|fcgi://localhost/"
+        </FilesMatch>
+    </Directory>
+</VirtualHost>

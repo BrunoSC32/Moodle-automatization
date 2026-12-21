@@ -1,0 +1,24 @@
+---
+- name: Instalar las herramientas de administración de SELinux
+  community.general.zypper:
+    name: [policycoreutils-python-utils, python313-semanage]
+    state: present
+
+- name: Registrar permisos de lectura del código y escritura de datos
+  community.general.sefcontext:
+    target: "{{ item.path }}(/.*)?"
+    setype: "{{ item.type }}"
+  loop:
+    - { path: "{{ moodle_root }}", type: httpd_sys_content_t }
+    - { path: "{{ moodle_data }}", type: httpd_sys_rw_content_t }
+
+- name: Aplicar los contextos a los directorios existentes
+  ansible.builtin.command: "restorecon -Rv {{ moodle_root }} {{ moodle_data }}"
+  register: contextos
+  changed_when: contextos.stdout | length > 0
+
+- name: Permitir que PHP conecte con PostgreSQL
+  ansible.posix.seboolean:
+    name: httpd_can_network_connect_db
+    state: true
+    persistent: true

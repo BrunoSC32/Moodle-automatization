@@ -1,0 +1,145 @@
+---
+- name: Instalar Apache y PHP con las extensiones de Moodle
+  community.general.zypper:
+    state: present
+    name:
+      - apache2
+      - apache2-event
+      - apache2-utils
+      - php8-cli
+      - php8-fpm
+      - php8-ctype
+      - php8-curl
+      - php8-dom
+      - php8-exif
+      - php8-fileinfo
+      - php8-gd
+      - php8-iconv
+      - php8-intl
+      - php8-mbstring
+      - php8-opcache
+      - php8-openssl
+      - php8-pgsql
+      - php8-soap
+      - php8-sodium
+      - php8-tokenizer
+      - php8-xmlreader
+      - php8-xmlwriter
+      - php8-zip
+      - php8-zlib
+  notify: Reiniciar PHP-FPM
+
+- name: Ajustar PHP para el instalador y las peticiones web
+  ansible.builtin.lineinfile:
+    path: "/etc/php8/{{ item.0 }}/php.ini"
+    regexp: '^;?\s*{{ item.1.key }}\s*='
+    line: "{{ item.1.key }} = {{ item.1.value }}"
+  vars:
+    ajustes:
+      max_input_vars: 5000
+      memory_limit: 256M
+  loop: "{{ ['cli', 'fpm'] | product(ajustes | dict2items) | list }}"
+  notify: Reiniciar PHP-FPM
+
+- name: Conectar Apache a PHP-FPM mediante un socket local
+  ansible.builtin.lineinfile:
+    path: /etc/php8/fpm/php-fpm.d/www.conf
+    regexp: '^;?{{ item.key | regex_escape }}\s*='
+    line: "{{ item.key }} = {{ item.value }}"
+  loop:
+    - { key: listen, value: /run/php-fpm/moodle.sock }
+    - { key: listen.owner, value: wwwrun }
+    - { key: listen.group, value: www }
+    - { key: listen.mode, value: '0660' }
+  notify: Reiniciar PHP-FPM
+
+- name: Validar PHP de consola y sus extensiones principales
+  ansible.builtin.command:
+    argv:
+      - /usr/bin/php
+      - -r
+      - |
+        $missing = array_diff(['pgsql','curl','dom','gd','intl','mbstring','sodium','zip'], get_loaded_extensions());
+        if ($missing) { fwrite(STDERR, implode(', ', $missing)); exit(1); }
+        exit(PHP_VERSION_ID >= 80300 && PHP_INT_SIZE == 8 && ini_get('max_input_vars') >= 5000 ? 0 : 1);
+  changed_when: false
+
+- name: Crear los directorios de código público y datos privados
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: "{{ item.owner }}"
+    group: "{{ item.group }}"
+    mode: "{{ item.mode }}"
+  loop:
+    - { path: "{{ moodle_root }}/public", owner: root, group: root, mode: '0755' }
+    - { path: "{{ moodle_data }}", owner: wwwrun, group: www, mode: '0700' }
+
+- name: Consultar el estado de SELinux tras instalar sus bindings
+  ansible.builtin.setup:
+    filter: ansible_selinux
+    gather_subset: ['!all', '!min', selinux]
+
+- name: Permitir los accesos de Moodle bajo SELinux
+  ansible.builtin.include_tasks: selinux.yml
+  when: ansible_facts.selinux.status == 'enabled'
+
+- name: Consultar módulos activos de Apache
+  ansible.builtin.command: a2enmod -l
+  register: modulos
+  changed_when: false
+
+- name: Habilitar los módulos necesarios para TLS y FastCGI
+  ansible.builtin.command: "a2enmod {{ item }}"
+  loop: [socache_shmcb, ssl, proxy, proxy_fcgi]
+  when: item not in modulos.stdout.split()
+  notify: Reiniciar Apache
+
+- name: Consultar las opciones de arranque de Apache
+  ansible.builtin.command: grep ^APACHE_SERVER_FLAGS= /etc/sysconfig/apache2
+  register: flags
+  changed_when: false
+  failed_when: flags.rc not in [0, 1]
+
+- name: Habilitar el puerto HTTPS de openSUSE
+  ansible.builtin.command: a2enflag SSL
+  when: flags.stdout is not search('(^|[^A-Za-z0-9_])SSL([^A-Za-z0-9_]|$)')
+  notify: Reiniciar Apache
+
+- name: Crear el certificado autofirmado para la IP del laboratorio
+  ansible.builtin.command:
+    cmd: >-
+      openssl req -x509 -newkey rsa:3072 -nodes -days 365
+      -subj /CN={{ ansible_host }} -addext subjectAltName=IP:{{ ansible_host }}
+      -keyout /etc/apache2/ssl.key/moodle.key
+      -out /etc/apache2/ssl.crt/moodle.crt
+    creates: /etc/apache2/ssl.crt/moodle.crt
+  notify: Reiniciar Apache
+
+- name: Restringir la lectura de la clave de Apache
+  ansible.builtin.file:
+    path: /etc/apache2/ssl.key/moodle.key
+    owner: root
+    mode: '0600'
+
+- name: Instalar el sitio HTTPS
+  ansible.builtin.template:
+    src: moodle.conf.j2
+    dest: /etc/apache2/vhosts.d/moodle.conf
+    mode: '0644'
+  notify: Reiniciar Apache
+
+- name: Comprobar ambas configuraciones antes de arrancar
+  ansible.builtin.command: "{{ item }}"
+  loop: [php-fpm -t, apachectl configtest]
+  changed_when: false
+
+- name: Aplicar cambios de configuración pendientes
+  ansible.builtin.meta: flush_handlers
+
+- name: Mantener activos PHP-FPM y Apache
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    enabled: true
+    state: started
+  loop: [php-fpm, apache2]
