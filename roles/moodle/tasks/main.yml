@@ -1,3 +1,6 @@
 ---
 - name: Comprobar la instalación y obtener el código
   ansible.builtin.import_tasks: download.yml
+
+- name: Inicializar el sitio y comprobar su estado
+  ansible.builtin.import_tasks: install.yml

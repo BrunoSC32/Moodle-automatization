@@ -1,0 +1,61 @@
+---
+- name: Preparar una instalación inicial con la base vacía
+  when: moodle_nuevo
+  block:
+    - name: Crear la configuración privada y comprobar su sintaxis
+      ansible.builtin.template:
+        src: config.php.j2
+        dest: "{{ moodle_root }}/config.php"
+        owner: root
+        group: www
+        mode: '0640'
+        validate: /usr/bin/php -l %s
+      no_log: true
+      diff: false
+
+    - name: Inicializar Moodle con el administrador del laboratorio
+      become_user: wwwrun
+      ansible.builtin.command:
+        chdir: "{{ moodle_root }}"
+        argv:
+          - /usr/bin/php
+          - -r
+          - |
+            $_SERVER['argv'][] = '--adminpass=' . stream_get_contents(STDIN);
+            require 'admin/cli/install_database.php';
+          - --
+          - --agree-license
+          - --lang=en
+          - --adminuser=admin
+          - "--adminemail={{ moodle_admin_email }}"
+          - --fullname=Moodle ASO
+          - --shortname=ASO
+        stdin: "{{ moodle_admin_password }}"
+        stdin_add_newline: false
+        expand_argument_vars: false
+      no_log: true
+
+- name: Comprobar la versión y la cuenta inicial en la base de datos
+  become_user: postgres
+  community.postgresql.postgresql_query:
+    db: "{{ moodle_db }}"
+    query: >-
+      SELECT value AS version FROM mdl_config
+      WHERE name = 'version'
+      AND EXISTS (SELECT 1 FROM mdl_user WHERE id > 1)
+      AND EXISTS (SELECT 1 FROM mdl_course WHERE id = 1)
+  register: sitio
+  changed_when: false
+
+- name: Detenerse si la instalación está incompleta o es de otra versión
+  ansible.builtin.assert:
+    that:
+      - sitio.query_result | length == 1
+      - sitio.query_result[0].version | float == moodle_build | float
+    fail_msg: La instalación requiere revisión. Se conservaron las tablas existentes.
+
+- name: Permitir el acceso web tras verificar la instalación
+  ansible.builtin.copy:
+    dest: "{{ moodle_root }}/.aso-installed"
+    content: "{{ moodle_version }}\n"
+    mode: '0644'
