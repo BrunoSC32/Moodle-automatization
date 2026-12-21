@@ -1,0 +1,47 @@
+---
+- name: Instalar PostgreSQL 17 y el adaptador de Python
+  community.general.zypper:
+    name: [postgresql17, postgresql17-server, python313-psycopg2]
+    state: present
+
+- name: Inicializar el clúster local solo cuando falte
+  become_user: postgres
+  ansible.builtin.command:
+    cmd: >-
+      /usr/lib/postgresql17/bin/initdb -D /var/lib/pgsql/data
+      --encoding=UTF8 --locale=C.UTF-8 --auth-local=peer --auth-host=scram-sha-256
+    creates: /var/lib/pgsql/data/PG_VERSION
+
+- name: Habilitar el servicio PostgreSQL
+  ansible.builtin.systemd_service:
+    name: postgresql
+    enabled: true
+    state: started
+
+- name: Administrar Moodle por el socket local de PostgreSQL
+  become_user: postgres
+  block:
+    - name: Crear el usuario de aplicación sin privilegios de administración
+      community.postgresql.postgresql_user:
+        name: "{{ moodle_user }}"
+        password: "{{ moodle_db_password }}"
+        no_password_changes: true
+        role_attr_flags: LOGIN,NOSUPERUSER,NOCREATEDB,NOCREATEROLE
+      no_log: true
+
+    - name: Crear la base UTF-8 con el usuario de Moodle como propietario
+      community.postgresql.postgresql_db:
+        name: "{{ moodle_db }}"
+        owner: "{{ moodle_user }}"
+        encoding: UTF8
+        template: template0
+
+- name: Verificar la conexión TCP con la cuenta de la aplicación
+  community.postgresql.postgresql_query:
+    login_host: 127.0.0.1
+    login_user: "{{ moodle_user }}"
+    login_password: "{{ moodle_db_password }}"
+    db: "{{ moodle_db }}"
+    query: SELECT current_database()
+  changed_when: false
+  no_log: true

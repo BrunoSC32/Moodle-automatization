@@ -44,3 +44,6 @@
         name: [acl, tar, gzip, openssl, python313-selinux]
         state: present
         update_cache: true
+
+  roles:
+    - postgresql
