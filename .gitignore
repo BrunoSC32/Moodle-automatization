@@ -1,0 +1,14 @@
+# Inventario y credenciales del laboratorio
+/inventory/hosts.yml
+/inventory/secrets.yml
+.vault_pass*
+.env
+.env.*
+*.pem
+*.key
+id_ed25519*
+
+# Archivos generados por Ansible
+.ansible/
+*.retry
+*.log
