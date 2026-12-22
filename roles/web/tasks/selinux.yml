@@ -6,7 +6,7 @@
 
 - name: Registrar permisos de lectura del código y escritura de datos
   community.general.sefcontext:
-    target: "{{ item.path }}(/.*)?"
+    target: "{{ item.path | regex_replace('^/srv/www/', '/var/www/') }}(/.*)?"
     setype: "{{ item.type }}"
   loop:
     - { path: "{{ moodle_root }}", type: httpd_sys_content_t }
