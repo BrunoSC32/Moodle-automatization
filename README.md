@@ -16,7 +16,7 @@ Usa una VM dedicada con los repositorios de Leap activos y acceso a download.moo
 
 En VMware conecta ambas VM a la misma red NAT con acceso a Internet. Usa una cuenta con permisos de `sudo` en cada máquina. Los ejemplos usan `bruno` en el servidor. Si has clonado una VM, comprueba que cada una tenga su propia MAC, IP, `machine-id` y claves de host SSH.
 
-Antes de empezar puedes guardar una instantánea de cada instalación limpia. El playbook se encargará de PostgreSQL, Apache, PHP y Moodle.
+Antes de empezar puedes guardar una instantánea de cada instalación limpia. Hazlo con la VM apagada, porque encendida también se guarda la RAM y puede tardar varios minutos. El playbook se encargará de PostgreSQL, Apache, PHP y Moodle.
 
 ### VM Main · Controlador Ansible
 
@@ -66,6 +66,44 @@ sudo systemctl status sshd --no-pager
 sudo ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub
 ```
 
+### VM Server · Identidad propia si es un clon
+
+Omite este apartado si instalaste el servidor desde la ISO. Un clon conserva el `machine-id` y las claves de host SSH de la VM original. Ejecuta en la consola del servidor.
+
+```bash
+systemd-id128 new | sudo tee /etc/machine-id
+sudo sh -c 'rm -f /etc/ssh/ssh_host_*'
+sudo ssh-keygen -A
+```
+
+### VM Server · Fijar la IP
+
+El certificado y la URL de Moodle usan la IP del servidor, así que no debe cambiar. Consulta la puerta de enlace (`default via`) y el nombre de la conexión.
+
+```bash
+ip -4 route
+nmcli connection show
+```
+
+Sustituye los tres valores del ejemplo. Elige una IP libre de la misma red NAT y fuera del rango DHCP de VMware, que suele ir de `.128` a `.254`.
+
+```bash
+conexion="Wired connection 1"
+ip_fija=192.0.2.10
+puerta=192.0.2.2
+
+sudo nmcli connection modify "$conexion" ipv4.method manual \
+  ipv4.addresses "$ip_fija/24" ipv4.gateway "$puerta" ipv4.dns "$puerta"
+sudo reboot
+```
+
+Tras el reinicio comprueba la IP y anota la huella definitiva.
+
+```bash
+hostname -I
+sudo ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub
+```
+
 ### VM Main · Autorizar la conexión SSH
 
 Vuelve al controlador y usa tu usuario habitual. Sustituye `192.0.2.10` por la IPv4 del **servidor**. Ejecuta los siguientes bloques en la misma terminal. Si ya preparaste la clave del laboratorio, se reutilizará.
@@ -111,7 +149,7 @@ La respuesta debe mostrar `moodle-server` y la versión de Python. El comando te
 
 ## 1. Clonar el proyecto y configurar el inventario
 
-Ejecuta los comandos en el controlador. Para clonar por HTTPS necesitas una cuenta con acceso al repositorio privado.
+Ejecuta los comandos en el controlador. Para clonar por HTTPS necesitas una cuenta con acceso al repositorio privado. Cuando Git pida la contraseña, pega un [token de acceso personal](https://github.com/settings/tokens) con permiso de lectura del repositorio. GitHub no acepta la contraseña de la cuenta.
 
 ```bash
 git clone https://github.com/BrunoSC32/Moodle-automatization.git
@@ -175,6 +213,6 @@ Apache publica únicamente `/srv/www/moodle/public` en el sitio HTTPS. Los datos
 3. Repite `ansible-playbook site.yml --ask-vault-pass --ask-become-pass` con los mismos archivos. El objetivo es `changed=0`, `failed=0` y `unreachable=0`. Verifica que sigue tu preferencia.
 4. Reinicia el servidor y vuelve a entrar para comprobar el arranque de los servicios.
 
-El playbook está diseñado para instalar una versión fija sobre un servidor limpio. Si detecta tablas incompletas o una versión incompatible, se detiene. Revisa el estado antes de reintentar. Restaurar la instantánea inicial descarta todos los cambios posteriores en la VM, incluidos los datos de Moodle.
+El playbook está diseñado para instalar una versión fija sobre un servidor limpio. Si detecta tablas incompletas o una versión incompatible, se detiene. Revisa el estado antes de reintentar. Si se detuvo antes de crear las tablas, corrige la causa y ejecuta el mismo comando otra vez. Restaurar la instantánea inicial descarta todos los cambios posteriores en la VM, incluidos los datos de Moodle.
 
 [Requisitos de Moodle 5.3](https://moodledev.io/general/releases/5.3) · [Instalación por consola](https://docs.moodle.org/503/en/Administration_via_command_line) · [Cron](https://docs.moodle.org/503/en/Cron)

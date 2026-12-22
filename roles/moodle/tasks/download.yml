@@ -60,6 +60,12 @@
         group: root
         extra_opts: ['--strip-components=1']
 
+    - name: Aplicar las etiquetas SELinux al código extraído
+      ansible.builtin.command: "restorecon -Rv {{ moodle_root }}"
+      register: etiquetas_codigo
+      changed_when: etiquetas_codigo.stdout | length > 0
+      when: ansible_facts.selinux.status == 'enabled'
+
     - name: Registrar la versión extraída
       ansible.builtin.copy:
         dest: "{{ moodle_root }}/.aso-release"

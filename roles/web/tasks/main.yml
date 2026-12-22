@@ -134,6 +134,12 @@
   loop: [php-fpm -t, apachectl configtest]
   changed_when: false
 
+- name: Corregir la etiqueta SELinux del registro que crea php-fpm -t
+  ansible.builtin.command: restorecon -v /var/log/php-fpm.log
+  register: registro_fpm
+  changed_when: registro_fpm.stdout | length > 0
+  when: ansible_facts.selinux.status == 'enabled'
+
 - name: Aplicar cambios de configuración pendientes
   ansible.builtin.meta: flush_handlers
 

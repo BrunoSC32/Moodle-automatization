@@ -9,7 +9,6 @@
     target: "{{ item.path }}(/.*)?"
     setype: "{{ item.type }}"
   loop:
-    - { path: "{{ moodle_root }}", type: httpd_sys_content_t }
     - { path: "{{ moodle_data }}", type: httpd_sys_rw_content_t }
 
 - name: Aplicar los contextos a los directorios existentes
