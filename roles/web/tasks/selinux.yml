@@ -4,6 +4,29 @@
     name: [policycoreutils-python-utils, python313-semanage]
     state: present
 
+- name: Preparar log de PHP-FPM con permisos y contexto SELinux
+  ansible.builtin.file:
+    path: /var/log/php-fpm.log
+    state: touch
+    owner: wwwrun
+    group: www
+    mode: '0640'
+    modification_time: preserve
+    access_time: preserve
+  changed_when: false
+
+- name: Registrar contexto httpd_log_t para el log de PHP-FPM
+  community.general.sefcontext:
+    target: '/var/log/php-fpm\.log'
+    setype: httpd_log_t
+    ftype: f
+    state: present
+
+- name: Aplicar contexto SELinux al log de PHP-FPM
+  ansible.builtin.command: restorecon -v /var/log/php-fpm.log
+  register: php_fpm_log_restorecon
+  changed_when: "'Relabeled' in php_fpm_log_restorecon.stdout"
+
 - name: Registrar permisos de lectura del código y escritura de datos
   community.general.sefcontext:
     target: "{{ item.path | regex_replace('^/srv/www/', '/var/www/') }}(/.*)?"
