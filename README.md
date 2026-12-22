@@ -178,3 +178,8 @@ Apache publica únicamente `/srv/www/moodle/public` en el sitio HTTPS. Los datos
 El playbook está diseñado para instalar una versión fija sobre un servidor limpio. Si detecta tablas incompletas o una versión incompatible, se detiene. Revisa el estado antes de reintentar. Restaurar la instantánea inicial descarta todos los cambios posteriores en la VM, incluidos los datos de Moodle.
 
 [Requisitos de Moodle 5.3](https://moodledev.io/general/releases/5.3) · [Instalación por consola](https://docs.moodle.org/503/en/Administration_via_command_line) · [Cron](https://docs.moodle.org/503/en/Cron)
+
+## 2da instancia (openSUSE Leap 16.0)
+- Rama: prueba-jhoel (fix SELinux /var/log/php-fpm.log: wwwrun:www, 0640, httpd_log_t en roles/web/tasks/selinux.yml).
+- Stack: PostgreSQL 17, Apache, PHP-FPM, Moodle 5.3.2 y cron.
+- Clave de prueba CLI: 875421Prueba*-+.
